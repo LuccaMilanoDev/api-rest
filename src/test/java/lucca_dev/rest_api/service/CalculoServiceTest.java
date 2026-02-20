@@ -23,7 +23,6 @@ import java.util.List;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.*;
-import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.when;
 
@@ -186,7 +185,7 @@ class CalculoServiceTest {
         CalculoResponse response = calculoService.calcular(1L, request);
 
         // Assert
-        assertEquals(BigDecimal.ZERO, response.getValorTotal());
+        assertEquals(new BigDecimal("0.00"), response.getValorTotal());
         assertEquals(0, response.getDetalhamento().size());
     }
 
@@ -284,5 +283,33 @@ class CalculoServiceTest {
                 "O cálculo NÃO deve aplicar apenas o valor da última faixa");
         assertEquals(new BigDecimal("26.00"), response.getValorTotal(),
                 "O cálculo deve aplicar soma ponderada de cada faixa");
+    }
+
+    @Test
+    @DisplayName("Deve lançar exceção quando faixas não cobrem o consumo informado")
+    void deveLancarExcecaoQuandoFaixasNaoCobremConsumo() {
+        // Arrange - faixas só cobrem até 20 m³
+        FaixaConsumo faixa1 = FaixaConsumo.builder()
+                .inicio(0).fim(10).valorUnitario(new BigDecimal("1.00")).build();
+        FaixaConsumo faixa2 = FaixaConsumo.builder()
+                .inicio(11).fim(20).valorUnitario(new BigDecimal("2.00")).build();
+        List<FaixaConsumo> faixasLimitadas = Arrays.asList(faixa1, faixa2);
+
+        when(categoriaTarifariaRepository.findByTabelaTarifariaIdAndCategoria(1L, CategoriaConsumidor.COMERCIAL))
+                .thenReturn(Optional.of(categoriaTarifaria));
+        when(faixaConsumoRepository.findByCategoriaTarifariaIdOrderByInicioAsc(10L))
+                .thenReturn(faixasLimitadas);
+
+        CalculoRequest request = CalculoRequest.builder()
+                .categoria("COMERCIAL")
+                .consumo(25)
+                .build();
+
+        // Act & Assert
+        BusinessException exception = assertThrows(BusinessException.class, () -> {
+            calculoService.calcular(1L, request);
+        });
+
+        assertTrue(exception.getMessage().contains("não cobrem o consumo informado"));
     }
 }

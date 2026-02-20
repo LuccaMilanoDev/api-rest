@@ -16,6 +16,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -64,7 +65,9 @@ public class CalculoService {
                     : faixa.getFim() - faixa.getInicio() + 1;
 
             int m3Cobrados = Math.min(consumoRestante, capacidadeFaixa);
-            BigDecimal subtotal = faixa.getValorUnitario().multiply(BigDecimal.valueOf(m3Cobrados));
+            BigDecimal subtotal = faixa.getValorUnitario()
+                    .multiply(BigDecimal.valueOf(m3Cobrados))
+                    .setScale(2, RoundingMode.HALF_UP);
 
             detalhamento.add(FaixaDetalhamentoResponse.builder()
                     .faixa(FaixaConsumoResponse.builder()
@@ -72,7 +75,7 @@ public class CalculoService {
                             .fim(faixa.getFim())
                             .build())
                     .m3Cobrados(m3Cobrados)
-                    .valorUnitario(faixa.getValorUnitario())
+                    .valorUnitario(faixa.getValorUnitario().setScale(2, RoundingMode.HALF_UP))
                     .subtotal(subtotal)
                     .build());
 
@@ -80,10 +83,15 @@ public class CalculoService {
             consumoRestante -= m3Cobrados;
         }
 
+        if (consumoRestante > 0) {
+            throw new BusinessException("As faixas cadastradas para a categoria " + categoriaEnum +
+                    " não cobrem o consumo informado. Faltam " + consumoRestante + " m³ sem faixa correspondente.");
+        }
+
         return CalculoResponse.builder()
                 .categoria(categoriaEnum.name())
                 .consumoTotal(request.getConsumo())
-                .valorTotal(valorTotal)
+                .valorTotal(valorTotal.setScale(2, RoundingMode.HALF_UP))
                 .detalhamento(detalhamento)
                 .build();
     }
