@@ -9,22 +9,22 @@ import lucca_dev.rest_api.exception.BusinessException;
 import lucca_dev.rest_api.exception.ResourceNotFoundException;
 import lucca_dev.rest_api.model.CategoriaTarifaria;
 import lucca_dev.rest_api.model.FaixaConsumo;
-import lucca_dev.rest_api.model.TabelaTarifaria;
 import lucca_dev.rest_api.model.enums.CategoriaConsumidor;
-import lucca_dev.rest_api.repository.TabelaTarifariaRepository;
+import lucca_dev.rest_api.repository.CategoriaTarifariaRepository;
+import lucca_dev.rest_api.repository.FaixaConsumoRepository;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.List;
 
 @Service
 @RequiredArgsConstructor
 public class CalculoService {
 
-    private final TabelaTarifariaRepository tabelaTarifariaRepository;
+    private final CategoriaTarifariaRepository categoriaTarifariaRepository;
+    private final FaixaConsumoRepository faixaConsumoRepository;
 
     @Transactional(readOnly = true)
     public CalculoResponse calcular(Long tabelaId, CalculoRequest request) {
@@ -40,18 +40,17 @@ public class CalculoService {
             throw new BusinessException("O consumo deve ser um valor inteiro não negativo.");
         }
 
-        TabelaTarifaria tabela = tabelaTarifariaRepository.findById(tabelaId)
-                .orElseThrow(() -> new ResourceNotFoundException("Tabela tarifária não encontrada com id: " + tabelaId));
-
-        CategoriaTarifaria categoriaTarifaria = tabela.getCategorias().stream()
-                .filter(c -> c.getCategoria() == categoriaEnum)
-                .findFirst()
+        CategoriaTarifaria categoriaTarifaria = categoriaTarifariaRepository
+                .findByTabelaTarifariaIdAndCategoria(tabelaId, categoriaEnum)
                 .orElseThrow(() -> new ResourceNotFoundException(
                         "Categoria " + categoriaEnum + " não encontrada na tabela tarifária id: " + tabelaId));
 
-        List<FaixaConsumo> faixasOrdenadas = categoriaTarifaria.getFaixas().stream()
-                .sorted(Comparator.comparingInt(FaixaConsumo::getInicio))
-                .toList();
+        List<FaixaConsumo> faixasOrdenadas = faixaConsumoRepository
+                .findByCategoriaTarifariaIdOrderByInicioAsc(categoriaTarifaria.getId());
+
+        if (faixasOrdenadas.isEmpty()) {
+            throw new BusinessException("Nenhuma faixa de consumo cadastrada para a categoria " + categoriaEnum);
+        }
 
         int consumoRestante = request.getConsumo();
         BigDecimal valorTotal = BigDecimal.ZERO;
@@ -60,7 +59,10 @@ public class CalculoService {
         for (FaixaConsumo faixa : faixasOrdenadas) {
             if (consumoRestante <= 0) break;
 
-            int capacidadeFaixa = faixa.getFim() - faixa.getInicio() + 1;
+            int capacidadeFaixa = faixa.getInicio() == 0
+                    ? faixa.getFim()
+                    : faixa.getFim() - faixa.getInicio() + 1;
+
             int m3Cobrados = Math.min(consumoRestante, capacidadeFaixa);
             BigDecimal subtotal = faixa.getValorUnitario().multiply(BigDecimal.valueOf(m3Cobrados));
 
